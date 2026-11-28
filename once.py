@@ -6,6 +6,7 @@ import os
 import amazon as amz
 import monitor
 import scan
+import sitegen
 import telegram
 from config import Config, load_dotenv
 from db import Store
@@ -66,6 +67,10 @@ def main() -> int:
         store.state_set("welcomed", "1")
     stats = scan.run(cfg, store.conn, client, notify)
     print("المسح خلص:", stats)
+    try:
+        print("الصفحة اتبنت، منتجات:", sitegen.build(store.conn, cfg.domain))
+    except Exception as exc:  # noqa: BLE001
+        print("بناء الصفحة فشل:", type(exc).__name__, exc)
     if store.products():
         stats = monitor.run_once(cfg, store, client, notify)
         print("الدورة خلصت:", stats)
