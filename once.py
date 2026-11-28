@@ -31,6 +31,14 @@ def resolve_chat_id(cfg, store):
         store.state_set("chat_id", cid)
         print("اتربط شات تليجرام:", cid)
         return cid
+    try:
+        import requests
+        me = requests.get(f"https://api.telegram.org/bot{cfg.telegram_token}/getMe", timeout=15).json()
+        up = requests.get(f"https://api.telegram.org/bot{cfg.telegram_token}/getUpdates", timeout=15).json()
+        print("تشخيص: بوت", (me.get("result") or {}).get("username"), "| ok:", me.get("ok"),
+              "| رسايل واصلة:", len(up.get("result", [])) if up.get("ok") else up)
+    except Exception as exc:  # noqa: BLE001
+        print("تشخيص فشل:", type(exc).__name__)
     return ""
 
 
