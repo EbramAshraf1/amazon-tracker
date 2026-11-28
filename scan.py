@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS scan_items (
   price REAL, high REAL, low REAL, seen_at INTEGER, alerted_at INTEGER
 );
 """
+MIGRATIONS = ("prev_price REAL", "changed_at INTEGER", "image TEXT")
 
 
 def parse_listing(page_html: str) -> list[dict]:
@@ -41,7 +42,9 @@ def parse_listing(page_html: str) -> list[dict]:
         price = amz.parse_price(price_el.get_text(strip=True)) if price_el else None
         if price is None:
             continue
-        items.append({"asin": asin, "title": title_el.get_text(strip=True) if title_el else asin, "price": price})
+        img = node.select_one("img")
+        image = (img.get("src") or "") if img else ""
+        items.append({"image": image, "asin": asin, "title": title_el.get_text(strip=True) if title_el else asin, "price": price})
     return items
 
 
@@ -74,6 +77,10 @@ def fetch_all(client, cfg) -> tuple[list[dict], int]:
 
 def run(cfg, conn: sqlite3.Connection, client, notify) -> dict:
     conn.executescript(SCHEMA)
+    have = {r[1] for r in conn.execute("PRAGMA table_info(scan_items)")}
+    for col in MIGRATIONS:
+        if col.split()[0] not in have:
+            conn.execute(f"ALTER TABLE scan_items ADD COLUMN {col}")
     items, blocked = fetch_all(client, cfg)
     now = int(time.time())
     drops = []
@@ -81,16 +88,18 @@ def run(cfg, conn: sqlite3.Connection, client, notify) -> dict:
         row = conn.execute("SELECT price, high, low, alerted_at FROM scan_items WHERE asin=?", (it["asin"],)).fetchone()
         p = it["price"]
         if row is None:
-            conn.execute("INSERT INTO scan_items VALUES (?,?,?,?,?,?,?,NULL)",
-                         (it["asin"], it["title"], it["category"], p, p, p, now))
+            conn.execute("INSERT INTO scan_items (asin,title,category,price,high,low,seen_at,image) VALUES (?,?,?,?,?,?,?,?)",
+                         (it["asin"], it["title"], it["category"], p, p, p, now, it.get("image")))
             continue
         old, high, low, alerted = row
         drop = old - p
         if drop >= MIN_DROP_ABS and drop / old * 100 >= MIN_DROP_PCT and (not alerted or now - alerted > COOLDOWN):
             drops.append((drop / old, it, old))
             alerted = now
-        conn.execute("UPDATE scan_items SET title=?, category=?, price=?, high=?, low=?, seen_at=?, alerted_at=? WHERE asin=?",
-                     (it["title"], it["category"], p, max(high or p, p), min(low or p, p), now, alerted, it["asin"]))
+        if abs(p - old) > 0.005:
+            conn.execute("UPDATE scan_items SET prev_price=?, changed_at=? WHERE asin=?", (old, now, it["asin"]))
+        conn.execute("UPDATE scan_items SET title=?, category=?, price=?, high=?, low=?, seen_at=?, alerted_at=?, image=? WHERE asin=?",
+                     (it["title"], it["category"], p, max(high or p, p), min(low or p, p), now, alerted, it.get("image"), it["asin"]))
     conn.commit()
     drops.sort(key=lambda d: -d[0])
     for frac, it, old in drops[:MAX_ALERTS]:
