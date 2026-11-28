@@ -40,7 +40,7 @@ jobs:
           git config user.name "price-check-bot"
           git config user.email "actions@users.noreply.github.com"
           mkdir -p data
-          git add -f data/tracker.db
+          git add -f data/tracker.db docs
           if git diff --cached --quiet; then
             echo "no change"
           else
