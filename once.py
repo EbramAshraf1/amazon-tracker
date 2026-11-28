@@ -5,6 +5,7 @@ import os
 
 import amazon as amz
 import monitor
+import scan
 import telegram
 from config import Config, load_dotenv
 from db import Store
@@ -52,8 +53,14 @@ def main() -> int:
         except telegram.TelegramError as exc:
             print("التنبيه مخرجش:", exc)
 
-    stats = monitor.run_once(cfg, store, client, notify)
-    print("الدورة خلصت:", stats)
+    if store.state_get("welcomed") != "1" and cfg.telegram_token and cfg.telegram_chat_id:
+        notify("✅ البوت اشتغل. هبعتلك تنبيه لما سعر موبايل أو إكسسوار من الأكثر مبيعاً على أمازون مصر ينزل 10% أو أكتر.")
+        store.state_set("welcomed", "1")
+    stats = scan.run(cfg, store.conn, client, notify)
+    print("المسح خلص:", stats)
+    if store.products():
+        stats = monitor.run_once(cfg, store, client, notify)
+        print("الدورة خلصت:", stats)
     return 0
 
 
