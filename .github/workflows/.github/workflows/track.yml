@@ -1,0 +1,49 @@
+name: price-check
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: price-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: One price check
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ASINS: ${{ vars.ASINS }}
+          DB_PATH: ./data/tracker.db
+        run: python once.py
+
+      - name: Save price history
+        run: |
+          git config user.name "price-check-bot"
+          git config user.email "actions@users.noreply.github.com"
+          mkdir -p data
+          git add -f data/tracker.db
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -m "price data $(date -u +%FT%TZ)"
+            git push
+          fi
